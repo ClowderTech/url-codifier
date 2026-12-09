@@ -112,7 +112,10 @@ pub async fn run_code(code: &str, client: &reqwest::Client) -> Result<MontyObjec
                 };
                 let result = match call.function_name.as_str() {
                     "fetch_data" => fetch_data(client, &arg(0)).await?,
-                    "html_select" => html_select(&arg(0), &arg(1)),
+                    "html_select" => {
+                        let attr = call.args.arg(2).and_then(|o| o.as_str());
+                        html_select(&arg(0), &arg(1), attr)
+                    }
                     _ => return Err(ExecError::Runtime("unknown host fn".into())),
                 };
                 call.resume(result, PrintWriter::Disabled)
@@ -144,17 +147,21 @@ async fn fetch_data(client: &reqwest::Client, url: &str) -> Result<MontyObject, 
     ))
 }
 
-fn html_select(html: &str, selector: &str) -> MontyObject {
+/// `html_select(html, selector)` returns the text of the first match;
+/// `html_select(html, selector, attr)` returns that attribute instead
+/// (e.g. `"href"`), or `""` when the element lacks it.
+fn html_select(html: &str, selector: &str, attr: Option<&str>) -> MontyObject {
     let document = scraper::Html::parse_document(html);
-    match scraper::Selector::parse(selector) {
-        Ok(sel) => document
-            .select(&sel)
-            .next()
-            .map(|el| {
-                MontyObject::string(el.text().collect::<Vec<_>>().join(" ").trim().to_owned())
-            })
-            .unwrap_or_else(|| MontyObject::string(String::new())),
-        Err(_) => MontyObject::string(String::new()),
+    let missing = MontyObject::string(String::new());
+    let Ok(sel) = scraper::Selector::parse(selector) else {
+        return missing;
+    };
+    let Some(el) = document.select(&sel).next() else {
+        return missing;
+    };
+    match attr {
+        Some(attr) => MontyObject::string(el.attr(attr).unwrap_or_default().to_owned()),
+        None => MontyObject::string(el.text().collect::<Vec<_>>().join(" ").trim().to_owned()),
     }
 }
 
@@ -204,5 +211,70 @@ fn is_public_ip(ip: IpAddr) -> bool {
                 && !ip.is_multicast()
                 && !ip.is_unspecified()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn client() -> reqwest::Client {
+        reqwest::Client::builder()
+            .dns_resolver(PublicResolver)
+            .build()
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn final_expression_is_the_result() {
+        let value = run_code("x = 1\nx + 1", &client()).await.unwrap();
+        assert_eq!(value.as_ref().as_int(), Some(2));
+    }
+
+    #[tokio::test]
+    async fn main_pattern_works_when_called() {
+        let code = "def main():\n    return \"https://example.com\"\n\nmain()\n";
+        let value = run_code(code, &client()).await.unwrap();
+        assert_eq!(value.as_ref().as_str(), Some("https://example.com"));
+    }
+
+    #[tokio::test]
+    async fn bare_def_is_not_a_url() {
+        // defining main() without calling it must not yield the URL string
+        let code = "def main():\n    return \"https://example.com\"\n";
+        if let Ok(value) = run_code(code, &client()).await {
+            assert_ne!(value.as_ref().as_str(), Some("https://example.com"));
+        }
+    }
+
+    #[tokio::test]
+    async fn loopback_fetch_is_blocked() {
+        let err = run_code("fetch_data(\"http://127.0.0.1/\")", &client())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ExecError::NotAUrl));
+    }
+
+    #[tokio::test]
+    async fn host_functions_are_injected() {
+        // fetch_data/html_select exist as names even without network access
+        let value = run_code("fetch_data.__name__ if hasattr(fetch_data, '__name__') else 'fn'", &client()).await;
+        assert!(value.is_ok());
+    }
+
+    #[tokio::test]
+    async fn html_select_text_and_attr() {
+        let code = concat!(
+            "html = '<a class=\"dl\" href=\"https://example.com/file.zip\">Get it</a>'\n",
+            "text = html_select(html, 'a.dl')\n",
+            "href = html_select(html, 'a.dl', 'href')\n",
+            "missing = html_select(html, 'a.dl', 'title')\n",
+            "[text, href, missing]",
+        );
+        let value = run_code(code, &client()).await.unwrap();
+        let items = value.as_ref().items().unwrap();
+        assert_eq!(items[0].as_str(), Some("Get it"));
+        assert_eq!(items[1].as_str(), Some("https://example.com/file.zip"));
+        assert_eq!(items[2].as_str(), Some(""));
     }
 }

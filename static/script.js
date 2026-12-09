@@ -1,6 +1,11 @@
 document.addEventListener('DOMContentLoaded', function () {
     var editor = CodeMirror(document.getElementById('code-editor'), {
-        value: 'async def main():\n    return ""', // Prefill the editor with the template
+        value: [
+            '# The snippet\'s final value must be a public http(s) URL.',
+            '# Helpers: fetch_data(url) and html_select(html, selector[, attr]).',
+            '',
+            '"https://example.com"',
+        ].join('\n'), // Prefill the editor with a working template
         mode: 'python',
         lineNumbers: true,
         theme: 'material', // Ensure this matches your chosen dark theme
