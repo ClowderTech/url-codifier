@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Create Redirect</title>
     <link rel="stylesheet" href="/static/styles.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.18/codemirror.min.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.8/theme/material.min.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.18/codemirror.min.css" integrity="sha512-uf06llspW44/LZpHzHT6qBOIVODjWtv4MxCricRxkzvopAlSWnTf6hpZTFxuuZcuNE9CBQhqE0Seu1CoRk84nQ==" crossorigin="anonymous" referrerpolicy="no-referrer" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.8/theme/material.min.css" integrity="sha512-jA21084nir3cN96YuzJ1DbtDn30kxhxqQToAzCEGZcuRAswWfYirpUu8HVm8wRNoWDCYtA4iavd2Rb1bQSLv7g==" crossorigin="anonymous" referrerpolicy="no-referrer" />
 </head>
 <body>
     <div>
@@ -14,9 +14,9 @@
 
         <!-- Flash messages -->
         <div class="flash-messages">
-            {% for category, message in messages %}
-                <p class="{{ category }}">{{ message }}</p>
-            {% endfor %}
+            {{#each messages}}
+                <p class="{{category}}">{{{message}}}</p>
+            {{/each}}
         </div>
 
         <form method="POST">
@@ -25,16 +25,16 @@
                 <!-- Container for CodeMirror editor -->
                 <div id="code-editor"></div>
                 <textarea name="code" id="code" style="display: none;"></textarea>
-                {% if errors.code %}
-                    <div class="error">{{ errors.code }}</div>
-                {% endif %}
+                {{#if errors.code}}
+                    <div class="error">{{errors.code}}</div>
+                {{/if}}
             </div>            
             <div>
                 <label for="password">Password</label>
-                <input type="password" name="password" value="{{ form.password if form else '' }}" required>
-                {% if errors.password %}
-                    <div class="error">{{ errors.password }}</div>
-                {% endif %}
+                <input type="password" name="password" required>
+                {{#if errors.password}}
+                    <div class="error">{{errors.password}}</div>
+                {{/if}}
             </div>
             <div>
                 <button type="submit">Submit</button>
@@ -42,7 +42,7 @@
         </form>
               
     </div>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.18/codemirror.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.18/codemirror.min.js" integrity="sha512-6cPYokihlrofMNApz7OXVQNObWjLiKGIBBb7+UB+AuMiRCLKmFKgrwms21sHq3bdFFZWpfHYRJBJvMFMPj1S9g==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
     <script src="/static/script.js"></script>  
 </body>
 </html>

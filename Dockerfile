@@ -1,55 +1,69 @@
 # syntax=docker/dockerfile:1
 
-# Comments are provided throughout this file to help you get started.
-# If you need more help, visit the Dockerfile reference guide at
-# https://docs.docker.com/go/dockerfile-reference/
+ARG RUST_VERSION=1.100.1
+ARG APP_NAME=url-codifier
+ARG UID=1000
 
-# Want to help us make this template better? Share your feedback here: https://forms.gle/ybq9Krt8jtBL3iCk7
+FROM rust:${RUST_VERSION}-trixie AS build
+ARG APP_NAME
+ARG UID
 
-ARG PYTHON_VERSION=3.14.4
-FROM python:${PYTHON_VERSION}-slim-trixie as base
-
-# Prevents Python from writing pyc files.
-ENV PYTHONDONTWRITEBYTECODE=1
-
-# Keeps Python from buffering stdout and stderr to avoid situations where
-# the application crashes without emitting any logs due to buffering.
-ENV PYTHONUNBUFFERED=1
-
+ENV DEBIAN_FRONTEND=noninteractive
 WORKDIR /app
 
-# Create a non-privileged user that the app will run under.
-# See https://docs.docker.com/go/dockerfile-user-best-practices/
-ARG UID=10001
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+    cmake \
+    libssl-dev \
+    ca-certificates \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY Cargo.toml Cargo.lock ./
+COPY src/ ./src/
+
+RUN --mount=type=cache,target=/app/target/ \
+    --mount=type=cache,target=/usr/local/cargo/registry/ \
+    cargo build --locked --profile release && cp target/release/${APP_NAME} /app/server
+
+FROM debian:trixie-slim AS final
+ARG APP_NAME
+ARG UID
+
+LABEL vendor="ClowderTech LLC" \
+    maintainer="ClowderTech LLC"
+
+ENV DEBIAN_FRONTEND=noninteractive
+
 RUN groupadd \
     --gid "${UID}" \
     --system \
-    appuser \ 
+    appuser \
     && useradd \
-    --home-dir "/nonexistent" \
-    --shell "/usr/sbin/nologin" \
     --uid "${UID}" \
     --gid "${UID}" \
     --no-log-init \
     --system \
     appuser
 
-# Download dependencies as a separate step to take advantage of Docker's caching.
-# Leverage a cache mount to /root/.cache/pip to speed up subsequent builds.
-# Leverage a bind mount to requirements.txt to avoid having to copy them into
-# into this layer.
-RUN --mount=type=cache,target=/root/.cache/pip \
-    --mount=type=bind,source=requirements.txt,target=requirements.txt \
-    python -m pip install -r requirements.txt
+# Install only what's needed to run the binary
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
 
-# Switch to the non-privileged user to run the application.
 USER appuser
+WORKDIR /app
 
-# Copy the source code into the container.
-COPY . .
+COPY ./templates ./templates
+COPY ./static ./static
 
-# Expose the port that the application listens on.
+# Copy the compiled binary from the build stage
+COPY --from=build /app/server /app/server
+
+# Expose application port
 EXPOSE 8000
 
-# Run the application.
-CMD uvicorn app:app --host 0.0.0.0 --port 8000
+# Start the server
+CMD ["/app/server"]
