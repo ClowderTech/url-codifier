@@ -2,7 +2,8 @@ document.addEventListener('DOMContentLoaded', function () {
     var editor = CodeMirror(document.getElementById('code-editor'), {
         value: [
             '# The snippet\'s final value must be a public http(s) URL.',
-            '# Helpers: fetch_data(url) and html_select(html, selector[, attr]).',
+            '# Helpers: fetch_data(url) returns parsed JSON for JSON responses,',
+            '# otherwise text; html_select(html, selector[, attr]) picks from HTML.',
             '',
             '"https://example.com"',
         ].join('\n'), // Prefill the editor with a working template

@@ -138,13 +138,44 @@ async fn fetch_data(client: &reqwest::Client, url: &str) -> Result<MontyObject, 
         .await
         .map_err(|e| ExecError::Runtime(format!("fetch failed: {e}")))?;
     let status = resp.status();
+    let is_json = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.contains("json"));
+    let bytes = read_body_capped(resp).await?;
     if !status.is_success() {
         return Ok(MontyObject::string(format!("HTTP {status}")));
     }
-    let bytes = read_body_capped(resp).await?;
+    // JSON responses come back as native dict/list values, like the old
+    // app's fetch_data; anything else (or unparseable "JSON") is text.
+    if is_json
+        && let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes)
+    {
+        return Ok(json_to_monty(&value));
+    }
     Ok(MontyObject::string(
         String::from_utf8_lossy(&bytes).to_string(),
     ))
+}
+
+/// Converts a parsed JSON value into the matching Python value:
+/// object → `dict`, array → `list`, number → `int`/`float`, `null` → `None`.
+fn json_to_monty(value: &serde_json::Value) -> MontyObject {
+    match value {
+        serde_json::Value::Null => MontyObject::none(),
+        serde_json::Value::Bool(b) => MontyObject::bool(*b),
+        serde_json::Value::Number(n) => match n.as_i64() {
+            Some(i) => MontyObject::int(i),
+            None => MontyObject::float(n.as_f64().unwrap_or_default()),
+        },
+        serde_json::Value::String(s) => MontyObject::string(s.clone()),
+        serde_json::Value::Array(items) => MontyObject::list(items.iter().map(json_to_monty)),
+        serde_json::Value::Object(map) => MontyObject::dict(
+            map.iter()
+                .map(|(k, v)| (MontyObject::string(k.clone()), json_to_monty(v))),
+        ),
+    }
 }
 
 /// `html_select(html, selector)` returns the text of the first match;
@@ -276,5 +307,41 @@ mod tests {
         assert_eq!(items[0].as_str(), Some("Get it"));
         assert_eq!(items[1].as_str(), Some("https://example.com/file.zip"));
         assert_eq!(items[2].as_str(), Some(""));
+    }
+
+    #[test]
+    fn json_converts_to_python_values() {
+        let parsed: serde_json::Value = serde_json::from_str(
+            r#"{"artifacts": [{"relativePath": "build.zip"}], "url": "https://ci.example/job/", "n": 42, "f": 1.5, "ok": true, "nil": null}"#,
+        )
+        .unwrap();
+        let obj = json_to_monty(&parsed);
+        let pairs = obj.as_ref().pairs().unwrap();
+        let get = |key: &str| {
+            pairs
+                .iter()
+                .find(|(k, _)| k.as_str() == Some(key))
+                .map(|(_, v)| v)
+                .unwrap()
+        };
+        assert_eq!(get("url").as_str(), Some("https://ci.example/job/"));
+        assert_eq!(get("n").as_int(), Some(42));
+        assert_eq!(get("f").as_float(), Some(1.5));
+        assert_eq!(get("ok").as_bool(), Some(true));
+        assert!(get("nil").items().is_none());
+        let artifacts = get("artifacts").items().unwrap();
+        let inner = artifacts[0].pairs().unwrap();
+        assert_eq!(
+            inner[0].1.as_str(),
+            Some("build.zip"),
+            "first pair should be relativePath"
+        );
+    }
+
+    #[tokio::test]
+    async fn snippets_can_index_dicts_and_lists() {
+        let code = "d = {\"a\": [10, 20]}\nd[\"a\"][1]";
+        let value = run_code(code, &client()).await.unwrap();
+        assert_eq!(value.as_ref().as_int(), Some(20));
     }
 }

@@ -43,11 +43,11 @@ upstream fetch failed.
 The snippet runs top-to-bottom and **its final expression's value is the result** — it must be a
 string containing a public `http(s)` URL. Two helper functions are injected:
 
-| Helper                              | Returns                                                        |
-|-------------------------------------|----------------------------------------------------------------|
-| `fetch_data(url)`                   | Response body as text (`"HTTP {status}"` on non-2xx)           |
-| `html_select(html, selector)`       | Text of the first CSS-selector match (`""` if none)            |
-| `html_select(html, selector, attr)` | That element's attribute, e.g. `"href"` (`""` if missing)      |
+| Helper                              | Returns                                                                   |
+|-------------------------------------|---------------------------------------------------------------------------|
+| `fetch_data(url)`                   | Parsed JSON (`dict`/`list`) for JSON responses, otherwise body text (`"HTTP {status}"` on non-2xx) |
+| `html_select(html, selector)`       | Text of the first CSS-selector match (`""` if none)                       |
+| `html_select(html, selector, attr)` | That element's attribute, e.g. `"href"` (`""` if missing)                 |
 
 ### Example: plain redirect
 
@@ -68,6 +68,25 @@ html_select(html, "a.download-button", "href")
 html = fetch_data("https://example.com/whats-new")
 version = html_select(html, "span.version", "data-version")
 f"https://example.com/files/app-{version}.zip"
+```
+
+### Example: JSON API (Jenkins-style)
+
+`fetch_data` returns JSON responses as native Python `dict`/`list` values, so they can be
+indexed directly:
+
+```python
+url = "https://ci.viaversion.com/"
+job = "ViaVersion"
+
+job_base_url = f"{url.strip('/')}/job/{job.strip('/')}"
+job_versioned_url = f"{job_base_url.strip('/')}/lastStableBuild"
+job_fetch_url = f"{job_versioned_url.strip('/')}/api/json"
+job_fetch = fetch_data(job_fetch_url)
+
+relative_path = job_fetch["artifacts"][0]["relativePath"]
+job_final_url = job_fetch["url"]
+f"{job_final_url.strip('/')}/artifact/{relative_path.strip('/')}"
 ```
 
 > Migrating from the old Python version: snippets are now evaluated as-is — there is no automatic
